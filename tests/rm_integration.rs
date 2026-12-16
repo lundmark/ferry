@@ -1,21 +1,9 @@
 //! Requires Docker. Run with: cargo test --test rm_integration -- --ignored
+mod common;
+use common::start_ftp;
+
 use ferry::ftp::Ftp;
 use std::process::Command;
-use testcontainers::{
-    Container, GenericImage, ImageExt,
-    core::{IntoContainerPort, WaitFor},
-    runners::SyncRunner,
-};
-
-fn start_ftp() -> (String, u16, Container<GenericImage>) {
-    let img = GenericImage::new("delfer/alpine-ftp-server", "latest")
-        .with_exposed_port(21.tcp())
-        .with_wait_for(WaitFor::message_on_stderr("vsftpd"))
-        .with_env_var("USERS", "test|testpw|/home/test");
-    let container = img.start().unwrap();
-    let port = container.get_host_port_ipv4(21.tcp()).unwrap();
-    ("127.0.0.1".into(), port, container)
-}
 
 fn write_config(local_root: &std::path::Path, host: &str, port: u16) -> std::path::PathBuf {
     let cfg_path = local_root.join(".ferry.toml");
@@ -161,8 +149,12 @@ fn rm_recursive_clears_subtree_and_removes_dirs() {
         ftp.size("/site/sub/b.txt").is_err(),
         "remote b.txt should be gone"
     );
-    // The emptied directories should be removed too.
-    assert!(ftp.list("/site").is_err(), "remote /site should be removed");
+    // The emptied directories should be removed too. Ask the parent: vsftpd
+    // answers `LIST` of a missing folder with an empty success, not an error.
+    assert!(
+        !remote_has(&mut ftp, "/", "site"),
+        "remote /site should be removed"
+    );
     assert!(
         !local_root.join("site").exists(),
         "local site/ should be removed"
@@ -195,4 +187,13 @@ fn rm_on_directory_without_recursive_errors() {
         local_root.join("stuff/x.txt").exists(),
         "local dir should be untouched"
     );
+}
+
+/// Whether the listing of `dir` names `name`; servers send either the bare
+/// name or the full path.
+fn remote_has(ftp: &mut Ftp, dir: &str, name: &str) -> bool {
+    ftp.list(dir)
+        .unwrap()
+        .iter()
+        .any(|e| e.name.trim_end_matches('/').rsplit('/').next() == Some(name))
 }

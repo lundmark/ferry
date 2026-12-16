@@ -31,24 +31,11 @@
 //! "nothing changed" case — which is the case that actually fires it. A
 //! follow-up integration test (out of scope for this task) could add a
 //! download counter to instrument the speedup directly.
+mod common;
+use common::start_ftp;
 
 use ferry::ftp::Ftp;
 use std::process::Command;
-use testcontainers::{
-    Container, GenericImage, ImageExt,
-    core::{IntoContainerPort, WaitFor},
-    runners::SyncRunner,
-};
-
-fn start_ftp() -> (String, u16, Container<GenericImage>) {
-    let img = GenericImage::new("delfer/alpine-ftp-server", "latest")
-        .with_exposed_port(21.tcp())
-        .with_wait_for(WaitFor::message_on_stderr("vsftpd"))
-        .with_env_var("USERS", "test|testpw|/home/test");
-    let container = img.start().unwrap();
-    let port = container.get_host_port_ipv4(21.tcp()).unwrap();
-    ("127.0.0.1".into(), port, container)
-}
 
 fn write_config(local_root: &std::path::Path, host: &str, port: u16) -> std::path::PathBuf {
     let cfg_path = local_root.join(".ferry.toml");

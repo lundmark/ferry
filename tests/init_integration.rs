@@ -3,6 +3,7 @@
 //! touch FTP. The `#[ignore]`d test at the bottom exercises the full
 //! validation flow against a vsftpd container; run with:
 //!     cargo test --test init_integration -- --ignored
+mod common;
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -123,21 +124,10 @@ fn init_dry_run_does_not_write_config_or_gitignore() {
 #[ignore]
 fn validates_existing_local_against_remote() {
     use ferry::ftp::Ftp;
-    use testcontainers::{
-        GenericImage, ImageExt,
-        core::{IntoContainerPort, WaitFor},
-        runners::SyncRunner,
-    };
 
-    // Spin up the FTP server. Same image + creds as tests/ftp_integration.rs
-    // so we share the pattern reviewers already know.
-    let img = GenericImage::new("delfer/alpine-ftp-server", "latest")
-        .with_exposed_port(21.tcp())
-        .with_wait_for(WaitFor::message_on_stderr("vsftpd"))
-        .with_env_var("USERS", "test|testpw|/home/test");
-    let container = img.start().unwrap();
-    let port = container.get_host_port_ipv4(21.tcp()).unwrap();
-    let host = "127.0.0.1";
+    // Spin up the FTP server (tests/common).
+    let (host, port, _container) = common::start_ftp();
+    let host = host.as_str();
 
     // Pre-upload the remote fixtures.
     {
