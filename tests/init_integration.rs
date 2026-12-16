@@ -3,7 +3,6 @@
 //! touch FTP. The `#[ignore]`d test at the bottom exercises the full
 //! validation flow against a vsftpd container; run with:
 //!     cargo test --test init_integration -- --ignored
-mod common;
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -111,8 +110,10 @@ fn init_dry_run_does_not_write_config_or_gitignore() {
     );
 }
 
+#[allow(dead_code)]
+mod support;
+
 /// Exercises the full validating init flow against a real FTP server.
-/// Mirrors the container setup pattern in `tests/ftp_integration.rs`.
 ///
 /// Layout under test:
 /// - remote: `shared.txt` ("X"), `remote_only.txt` ("R"), `differs.txt` ("remote-version")
@@ -124,17 +125,20 @@ fn init_dry_run_does_not_write_config_or_gitignore() {
 #[ignore]
 fn validates_existing_local_against_remote() {
     use ferry::ftp::Ftp;
+    use support::{REMOTE_ROOT, remote_path, start_ftp};
 
-    // Spin up the FTP server (tests/common).
-    let (host, port, _container) = common::start_ftp();
-    let host = host.as_str();
+    let fixture = start_ftp();
+    let host = &fixture.host;
+    let port = fixture.control_port;
 
     // Pre-upload the remote fixtures.
     {
         let mut ftp = Ftp::connect(host, port, "test", "testpw", true).unwrap();
-        ftp.upload_bytes("/shared.txt", b"X").unwrap();
-        ftp.upload_bytes("/remote_only.txt", b"R").unwrap();
-        ftp.upload_bytes("/differs.txt", b"remote-version").unwrap();
+        ftp.upload_bytes(&remote_path("shared.txt"), b"X").unwrap();
+        ftp.upload_bytes(&remote_path("remote_only.txt"), b"R")
+            .unwrap();
+        ftp.upload_bytes(&remote_path("differs.txt"), b"remote-version")
+            .unwrap();
     }
 
     // Local mirror.
@@ -159,7 +163,7 @@ fn validates_existing_local_against_remote() {
     // local_root (default "."), then a 'k' for the single differing file.
     // The local_root we pass is "." so the binary walks the cwd (= local_root).
     let answers = format!(
-        "{host}\n{port}\ntest\ntestpw\n/\n.\nk\n",
+        "{host}\n{port}\ntest\ntestpw\n{REMOTE_ROOT}\n.\nk\n",
         host = host,
         port = port,
     );
@@ -214,9 +218,12 @@ fn validates_existing_local_against_remote() {
 
     // Remote files unchanged.
     let mut ftp = Ftp::connect(host, port, "test", "testpw", true).unwrap();
-    assert_eq!(ftp.download("/shared.txt").unwrap(), b"X");
-    assert_eq!(ftp.download("/remote_only.txt").unwrap(), b"R");
-    assert_eq!(ftp.download("/differs.txt").unwrap(), b"remote-version");
+    assert_eq!(ftp.download(&remote_path("shared.txt")).unwrap(), b"X");
+    assert_eq!(ftp.download(&remote_path("remote_only.txt")).unwrap(), b"R");
+    assert_eq!(
+        ftp.download(&remote_path("differs.txt")).unwrap(),
+        b"remote-version"
+    );
 }
 
 #[test]

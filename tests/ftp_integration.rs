@@ -1,17 +1,18 @@
 //! Requires Docker. Run with: cargo test --test ftp_integration -- --ignored
-mod common;
-use common::start_ftp;
-
 use ferry::ftp::Ftp;
+#[allow(dead_code)]
+mod support;
 
 #[test]
 #[ignore]
 fn connect_list_upload_download() {
-    let (host, port, _c) = start_ftp();
-    let mut ftp = Ftp::connect(&host, port, "test", "testpw", true).unwrap();
-    ftp.upload_bytes("/hello.txt", b"hello\n").unwrap();
-    let listed = ftp.list("/").unwrap();
+    let fixture = support::start_ftp();
+    let mut ftp =
+        Ftp::connect(&fixture.host, fixture.control_port, "test", "testpw", true).unwrap();
+    let path = support::remote_path("hello.txt");
+    ftp.upload_bytes(&path, b"hello\n").unwrap();
+    let listed = ftp.list(support::REMOTE_ROOT).unwrap();
     assert!(listed.iter().any(|e| e.name == "hello.txt"));
-    let bytes = ftp.download("/hello.txt").unwrap();
+    let bytes = ftp.download(&path).unwrap();
     assert_eq!(bytes, b"hello\n");
 }
