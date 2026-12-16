@@ -18,6 +18,24 @@ pub struct FtpFixture {
 }
 
 pub fn start_ftp() -> FtpFixture {
+    // The ports below are found free, then released for Docker to bind, and
+    // can be taken in between; a clash just tries new ports.
+    let mut attempt = 0;
+    loop {
+        match try_start_ftp() {
+            Ok(fixture) => return fixture,
+            Err(e) if attempt < 5 && is_port_clash(&e) => attempt += 1,
+            Err(e) => panic!("starting the FTP container: {e:?}"),
+        }
+    }
+}
+
+fn is_port_clash(error: &testcontainers::TestcontainersError) -> bool {
+    let text = format!("{error:?}");
+    text.contains("address already in use") || text.contains("port is already allocated")
+}
+
+fn try_start_ftp() -> Result<FtpFixture, testcontainers::TestcontainersError> {
     let passive_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let passive_port = passive_listener.local_addr().unwrap().port();
     let control_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -35,8 +53,8 @@ pub fn start_ftp() -> FtpFixture {
         .with_env_var("MAX_PORT", passive)
         .with_mapped_port(control_port, 21.tcp())
         .with_mapped_port(passive_port, passive_port.tcp());
-    let container = image.start().unwrap();
-    let control_port = container.get_host_port_ipv4(21.tcp()).unwrap();
+    let container = image.start()?;
+    let control_port = container.get_host_port_ipv4(21.tcp())?;
     let host = "127.0.0.1".to_string();
 
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -51,11 +69,11 @@ pub fn start_ftp() -> FtpFixture {
         }
     }
 
-    FtpFixture {
+    Ok(FtpFixture {
         host,
         control_port,
         container,
-    }
+    })
 }
 
 pub fn remote_path(rel: &str) -> String {
